@@ -2,6 +2,7 @@ slug: "bennetts-lane-jazz-club"
 name: "Bennett's Lane Jazz Club"
 target_model: "EventSchema"
 base_url: "https://thejazzlab.com.au/"
+fetcher: "http"
 version: 1
 
 

@@ -5,6 +5,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"zest/internal/provider"
 
 	"gopkg.in/yaml.v2"
 )
@@ -50,4 +51,20 @@ func NewConfigManager(configDir string) (*ConfigManager, error) {
 func (cm *ConfigManager) GetConfig(slug string) (SiteConfig, bool) {
 	config, ok := cm.Configs[slug]
 	return config, ok
+}
+
+// TODO: Maybe move this to a provider package
+func (cm *ConfigManager) GetFetcher(name string) (provider.Fetcher, error) {
+	switch name {
+	case "http":
+		return provider.NewHTTPFetcher(), nil
+	case "browser":
+		bf, err := provider.NewBrowserFetcher()
+		if err != nil {
+			return nil, fmt.Errorf("failed to create browser fetcher: %w", err)
+		}
+		return bf, nil
+	default:
+		return nil, fmt.Errorf("unknown fetcher: %s", name)
+	}
 }
