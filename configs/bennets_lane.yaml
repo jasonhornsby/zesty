@@ -1,0 +1,35 @@
+slug: "bennetts-lane-jazz-club"
+name: "Bennett's Lane Jazz Club"
+target_model: "EventSchema"
+base_url: "https://thejazzlab.com.au/"
+fetcher: "http"
+version: 1
+
+
+indexing:
+  entry_selector: ""
+  fields: 
+    - name: detail_url 
+      selector: ".event-detail-link"
+      attr: "href"
+
+detail:
+  entry_selector: ""
+  fields:
+    - name: id
+      default: "hmmm"
+    - name: title
+      selector: "h1.tribe-events-single-event-title"
+    - name: description
+      selector: ".tribe-events-single-event-description"
+    - name: start_time
+      selector: ".tribe-event-date-start"
+    - name: price
+      selector: ".tribe-events-cost"
+      regex: "([0-9.]+)"
+    - name: venue_name
+      selector: ".tribe-events-meta-group-venue h2.tribe-events-single-section-title a"
+    - name: venue_address
+      selector: ".tribe-street-address"
+    - name: venue_city
+      selector: ".tribe-locality"
