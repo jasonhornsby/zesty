@@ -6,13 +6,9 @@ import "time"
 // TODO: Down the road this should be fully dynamic from a yaml/db field
 
 type EventSchema struct {
-	// Identity
-	ID        string `json:"id" validate:"required,uuid4"`
-	SourceURL string `json:"source_url" validate:"required,url"`
-
 	// Data
 	Title       string `json:"title" validate:"required,min=3,max=255"`
-	Description string `json:"description" validate:"required,max=1000"`
+	Description string `json:"description" validate:"required"`
 
 	// Time
 	StartTime time.Time  `json:"start_time"`
@@ -25,8 +21,6 @@ type EventSchema struct {
 
 	// Economics
 	Price *float64 `json:"price" validate:"omitempty,gte=0"`
-
-	// Meta
-	ScrapedAt time.Time `json:"scraped_at"`
-	Version   int       `json:"version" validate:"required,min=1"`
 }
+
+// TODO: Track metadata seperately to the EventSchema. The metadata stays fix for all Schemas so should be defined a level higher.

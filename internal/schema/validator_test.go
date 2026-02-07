@@ -2,23 +2,18 @@ package schema
 
 import (
 	"testing"
-	"time"
 )
 
 // Helper to create a valid EventSchema for testing
 func validEvent() *EventSchema {
 	price := 25.0
 	return &EventSchema{
-		ID:           "550e8400-e29b-41d4-a716-446655440000",
-		SourceURL:    "https://example.com/event/123",
 		Title:        "Test Event Title",
 		Description:  "This is a test event description.",
 		VenueName:    "Test Venue",
 		VenueAddress: "123 Test Street",
 		VenueCity:    "Test City",
 		Price:        &price,
-		ScrapedAt:    time.Now(),
-		Version:      1,
 	}
 }
 
@@ -63,19 +58,6 @@ func TestDataValidator_InvalidEventReturnsErrors(t *testing.T) {
 	}
 }
 
-func TestDataValidator_UsesJSONTagForFieldNames(t *testing.T) {
-	dv := NewDataValidator()
-	event := validEvent()
-	event.SourceURL = "" // Invalid - field has json tag "source_url"
-
-	errs := dv.Validate(event)
-
-	// Should use JSON tag name, not Go struct field name
-	if !hasFieldError(errs, "source_url") {
-		t.Errorf("Expected field name 'source_url' (from json tag), got: %+v", errs)
-	}
-}
-
 func TestDataValidator_SanitizesBeforeValidating(t *testing.T) {
 	dv := NewDataValidator()
 	event := validEvent()
@@ -111,9 +93,7 @@ func TestDataValidator_SanitizationFailure(t *testing.T) {
 
 	// Pass a non-pointer to trigger sanitization error
 	event := EventSchema{
-		ID:        "550e8400-e29b-41d4-a716-446655440000",
-		SourceURL: "https://example.com",
-		Title:     "Test",
+		Title: "Test",
 	}
 
 	errs := dv.Validate(event) // Note: not a pointer
