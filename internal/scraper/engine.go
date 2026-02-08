@@ -35,11 +35,9 @@ func (ge *GenericEngine) Parse(html string, cfg SiteConfig) (any, error) {
 	}
 
 	selection := doc.Selection
-	if cfg.Indexing.EntrySelector != "" {
+	if cfg.Detail.EntrySelector != "" {
 		selection = selection.Find(cfg.Indexing.EntrySelector)
 	}
-
-	// TODO: Add indexing parsing
 
 	rawDataMap := make(map[string]string)
 	for _, field := range cfg.Detail.Fields {

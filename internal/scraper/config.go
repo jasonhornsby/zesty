@@ -12,8 +12,11 @@ type SiteConfig struct {
 }
 
 type IndexingConfig struct {
-	EntrySelector string        `yaml:"entry_selector"`
-	Fields        []FieldConfig `yaml:"fields"`
+	EntrySelector     string `yaml:"entry_selector"`
+	ContainerSelector string `yaml:"container_selector"`
+	NameSelector      string `yaml:"name_selector"`
+	URLSelector       string `yaml:"url_selector"`
+	NextURLSelector   string `yaml:"next_url_selector"`
 }
 
 type DetailConfig struct {

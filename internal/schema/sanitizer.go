@@ -41,14 +41,14 @@ func SanitizeStruct(v interface{}) error {
 			continue
 		}
 		if field.Kind() == reflect.String && field.CanSet() {
-			cleaned := cleanString(field.String())
+			cleaned := SanitizeString(field.String())
 			field.SetString(cleaned)
 		}
 	}
 	return nil
 }
 
-func cleanString(s string) string {
+func SanitizeString(s string) string {
 	// Trim whitespace
 	s = strings.TrimSpace(s)
 
@@ -65,4 +65,11 @@ func cleanString(s string) string {
 	s = strings.Join(parts, " ")
 
 	return s
+}
+
+func SanitizeUrl(u string, baseUrl string) string {
+	if strings.HasPrefix(u, "/") {
+		return baseUrl + u
+	}
+	return u
 }

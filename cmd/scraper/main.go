@@ -74,6 +74,57 @@ func main() {
 					return nil
 				},
 			},
+			{
+				Name:  "index",
+				Usage: "(index <config-slug> <url>) Runs the indexer for a given config",
+				Action: func(ctx context.Context, cmd *cli.Command) error {
+					if cmd.Args().Len() < 2 {
+						return fmt.Errorf("missing config slug and URL")
+					}
+					configSlug := cmd.Args().Get(0)
+					url := cmd.Args().Get(1)
+
+					// Load the config
+					cm, err := scraper.NewConfigManager("configs")
+					if err != nil {
+						return fmt.Errorf("failed to load config: %v", err)
+					}
+
+					config, ok := cm.GetConfig(configSlug)
+					if !ok {
+						return fmt.Errorf("config not found: %s", configSlug)
+					}
+
+					fetcher, err := cm.GetFetcher(config.Fetcher)
+					if err != nil {
+						return fmt.Errorf("failed to get fetcher: %v", err)
+					}
+
+					html, err := fetcher.Fetch(ctx, url)
+					if err != nil {
+						return fmt.Errorf("failed to fetch: %v", err)
+					}
+
+					indexer := scraper.NewGenericIndexer(schema.NewDataValidator())
+					result, err := indexer.Index(html, config)
+					if err != nil {
+						return fmt.Errorf("failed to index: %v", err)
+					}
+
+					fmt.Println("Indexed ", len(result.Items), " items")
+					fmt.Println("Next URL: ", result.NextUrl)
+
+					// Marshal the struct to indented JSON
+					jsonBytes, err := json.MarshalIndent(result, "", "  ") // Use "  " for two-space indentation
+					if err != nil {
+						log.Fatal(err)
+					}
+
+					fmt.Println(string(jsonBytes))
+
+					return nil
+				},
+			},
 		},
 	}
 

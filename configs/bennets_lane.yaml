@@ -7,11 +7,11 @@ version: 1
 
 
 indexing:
-  entry_selector: ""
-  fields: 
-    - name: detail_url 
-      selector: ".event-detail-link"
-      attr: "href"
+  entry_selector: ".tribe-events-calendar-list"
+  container_selector: ".tribe-events-calendar-list__event"
+  name_selector: ".tribe-events-calendar-list__event-title"
+  url_selector: "a.tribe-events-calendar-list__event-title-link"
+  next_url_selector: "a.tribe-events-c-nav__next"
 
 detail:
   entry_selector: ""

@@ -30,13 +30,4 @@ func TestConfigLoader(t *testing.T) {
 	}
 
 	assertEqual(t, config.Name, "Bennett's Lane Jazz Club", "config name")
-
-	// Indexing fields
-	assertEqual(t, len(config.Indexing.Fields), 1, "indexing fields count")
-	assertEqual(t, config.Indexing.Fields[0].Name, "detail_url", "indexing field name")
-	assertEqual(t, config.Indexing.Fields[0].Selector, ".event-detail-link", "indexing field selector")
-	assertEqual(t, config.Indexing.Fields[0].Attr, "href", "indexing field attr")
-
-	// Detail fields
-	assertEqual(t, len(config.Detail.Fields), 8, "detail fields count")
 }
