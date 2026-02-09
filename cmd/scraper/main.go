@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"zest/internal/orchestrator"
 	"zest/internal/schema"
 	"zest/internal/scraper"
 
@@ -76,51 +77,51 @@ func main() {
 			},
 			{
 				Name:  "index",
-				Usage: "(index <config-slug> <url>) Runs the indexer for a given config",
+				Usage: "(index <config-slug> <url>) Runs the full orchestrator starting from an index URL",
 				Action: func(ctx context.Context, cmd *cli.Command) error {
 					if cmd.Args().Len() < 2 {
 						return fmt.Errorf("missing config slug and URL")
 					}
 					configSlug := cmd.Args().Get(0)
-					url := cmd.Args().Get(1)
+					startURL := cmd.Args().Get(1)
 
-					// Load the config
+					// 1. Setup Dependencies
 					cm, err := scraper.NewConfigManager("configs")
 					if err != nil {
-						return fmt.Errorf("failed to load config: %v", err)
+						return err
 					}
 
-					config, ok := cm.GetConfig(configSlug)
-					if !ok {
-						return fmt.Errorf("config not found: %s", configSlug)
-					}
+					validator := schema.NewDataValidator()
+					engine := scraper.NewGenericEngine(validator)
+					indexer := scraper.NewGenericIndexer(validator)
 
-					fetcher, err := cm.GetFetcher(config.Fetcher)
+					// 2. Initialize Orchestrator Components
+					// We pass the config manager and tools into the worker
+					worker := orchestrator.NewWorker(cm, engine, indexer)
+
+					// Initialize our abstract queue (In-Memory for now)
+					queue := orchestrator.NewMemoryQueue(100)
+
+					orch := orchestrator.NewOrchestrator(queue, worker)
+
+					fmt.Printf("Starting Orchestrator for [%s] at %s\n", configSlug, startURL)
+					fmt.Println("Press Ctrl+C to stop...")
+
+					// 3. Start the Orchestrator with 3 workers
+					orch.Start(ctx, 3)
+
+					// 4. Seed the first job
+					// This triggers the chain reaction: Index -> Details -> Next Page -> Index...
+					err = orch.Enqueue(ctx, configSlug, orchestrator.JobTypeIndex, startURL, 1)
 					if err != nil {
-						return fmt.Errorf("failed to get fetcher: %v", err)
+						return fmt.Errorf("failed to seed initial job: %w", err)
 					}
 
-					html, err := fetcher.Fetch(ctx, url)
-					if err != nil {
-						return fmt.Errorf("failed to fetch: %v", err)
-					}
-
-					indexer := scraper.NewGenericIndexer(schema.NewDataValidator())
-					result, err := indexer.Index(html, config)
-					if err != nil {
-						return fmt.Errorf("failed to index: %v", err)
-					}
-
-					fmt.Println("Indexed ", len(result.Items), " items")
-					fmt.Println("Next URL: ", result.NextUrl)
-
-					// Marshal the struct to indented JSON
-					jsonBytes, err := json.MarshalIndent(result, "", "  ") // Use "  " for two-space indentation
-					if err != nil {
-						log.Fatal(err)
-					}
-
-					fmt.Println(string(jsonBytes))
+					// 5. Block and wait
+					// For a simple CLI, we wait until the context is cancelled (Ctrl+C)
+					// In the future, we can add logic to detect when the queue is drained
+					<-ctx.Done()
+					fmt.Println("\nShutting down gracefully...")
 
 					return nil
 				},
