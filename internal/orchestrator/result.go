@@ -2,6 +2,7 @@ package orchestrator
 
 type ScrapeResult struct {
 	JobID    string  `json:"job_id"`
+	URL      string  `json:"url"`
 	SiteSlug string  `json:"site_slug"`
 	Type     JobType `json:"type"`
 

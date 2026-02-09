@@ -28,9 +28,9 @@ type Job struct {
 	// Maybe an optional payload
 }
 
-func NewJob(slug string, jobType JobType, rawUrl string, depth int) *Job {
+func NewJob(slug string, jobType JobType, rawUrl string, schemaVersion string, depth int) *Job {
 	return &Job{
-		ID:         generateID(slug, rawUrl),
+		ID:         generateID(slug, rawUrl, schemaVersion),
 		SiteSlug:   slug,
 		Type:       jobType,
 		URL:        rawUrl,
@@ -41,8 +41,8 @@ func NewJob(slug string, jobType JobType, rawUrl string, depth int) *Job {
 	}
 }
 
-func generateID(slug, url string) string {
-	hash := sha256.Sum256([]byte(fmt.Sprintf("%s:%s", slug, url)))
+func generateID(slug, url, schemaVersion string) string {
+	hash := sha256.Sum256([]byte(fmt.Sprintf("%s:%s:%s", slug, url, schemaVersion)))
 	return fmt.Sprintf("%x", hash)[:16]
 }
 

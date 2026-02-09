@@ -23,6 +23,7 @@ func NewWorker(cm *scraper.ConfigManager, engine *scraper.GenericEngine, indexer
 func (w *Worker) ProcessJob(job *Job) ScrapeResult {
 	res := ScrapeResult{
 		JobID:    job.ID,
+		URL:      job.URL,
 		SiteSlug: job.SiteSlug,
 		Type:     job.Type,
 	}

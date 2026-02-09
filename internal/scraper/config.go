@@ -6,6 +6,7 @@ type SiteConfig struct {
 	TargetModel string `yaml:"target_model"`
 	BaseURL     string `yaml:"base_url"`
 	Fetcher     string `yaml:"fetcher"`
+	Version     string `yaml:"version"`
 
 	Indexing IndexingConfig `yaml:"indexing"`
 	Detail   DetailConfig   `yaml:"detail"`

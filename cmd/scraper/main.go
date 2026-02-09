@@ -6,9 +6,12 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"os/signal"
+	"syscall"
 	"zest/internal/orchestrator"
 	"zest/internal/schema"
 	"zest/internal/scraper"
+	"zest/internal/storage"
 
 	"github.com/urfave/cli/v3"
 )
@@ -85,7 +88,6 @@ func main() {
 					configSlug := cmd.Args().Get(0)
 					startURL := cmd.Args().Get(1)
 
-					// 1. Setup Dependencies
 					cm, err := scraper.NewConfigManager("configs")
 					if err != nil {
 						return err
@@ -95,34 +97,41 @@ func main() {
 					engine := scraper.NewGenericEngine(validator)
 					indexer := scraper.NewGenericIndexer(validator)
 
-					// 2. Initialize Orchestrator Components
-					// We pass the config manager and tools into the worker
+					// Initialize Orchestrator Components
+					// Pass the config manager and tools into the worker
 					worker := orchestrator.NewWorker(cm, engine, indexer)
 
-					// Initialize our abstract queue (In-Memory for now)
+					// Initialize our queue (In-Memory for now)
 					queue := orchestrator.NewMemoryQueue(100)
+					// Initialize our storage (SQLite for now)
+					sqliteStorage, err := storage.NewSQLiteStorage("main.db")
 
-					orch := orchestrator.NewOrchestrator(queue, worker)
+					if err != nil {
+						return fmt.Errorf("failed to initialize storage: %v", err)
+					}
+
+					orch := orchestrator.NewOrchestrator(queue, worker, sqliteStorage)
 
 					fmt.Printf("Starting Orchestrator for [%s] at %s\n", configSlug, startURL)
 					fmt.Println("Press Ctrl+C to stop...")
 
-					// 3. Start the Orchestrator with 3 workers
-					orch.Start(ctx, 3)
+					// Start the Orchestrator with 10 workers
+					orch.Start(ctx, 10)
 
-					// 4. Seed the first job
-					// This triggers the chain reaction: Index -> Details -> Next Page -> Index...
-					err = orch.Enqueue(ctx, configSlug, orchestrator.JobTypeIndex, startURL, 1)
+					// Seed the first job (Later from UI/DB)
+					config, ok := cm.GetConfig(configSlug)
+					if !ok {
+						return fmt.Errorf("config not found: %s", configSlug)
+					}
+					err = orch.Enqueue(ctx, configSlug, config.Version, orchestrator.JobTypeIndex, startURL, 1)
 					if err != nil {
 						return fmt.Errorf("failed to seed initial job: %w", err)
 					}
-
-					// 5. Block and wait
-					// For a simple CLI, we wait until the context is cancelled (Ctrl+C)
-					// In the future, we can add logic to detect when the queue is drained
-					<-ctx.Done()
+					sigChan := make(chan os.Signal, 1)
+					signal.Notify(sigChan, os.Interrupt, syscall.SIGTERM)
+					// Block and wait until the context is cancelled (Ctrl+C)
+					<-sigChan
 					fmt.Println("\nShutting down gracefully...")
-
 					return nil
 				},
 			},
