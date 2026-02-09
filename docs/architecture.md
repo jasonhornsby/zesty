@@ -1,39 +1,75 @@
-# Zest Architecture — LLM Entry Point
+# Zest Architecture — Implemented
 
-**Implemented:** YAML-driven scraper CLI that fetches HTML, parses detail pages into schema-backed models, sanitizes/validates, and outputs JSON. Indexer exists for list pages but is not wired into the CLI.
-
----
-
-## Implemented Flow
-
-**Detail scrape (CLI):**
-`scrape <slug> <url>` → ConfigManager (load config by slug, resolve fetcher) → Fetcher (HTTP or Playwright) → GenericEngine (goquery + config → model) → schema.DataValidator (sanitize + validate) → JSON.
-
-**Index (library only):** `GenericIndexer.Index(html, config)` → `IndexResult`: `Items() []IndexItem` (Name, URL), `NextURL() string`. Not in CLI.
+Short, code-level view of what actually runs today.
 
 ---
 
-## Packages & Key Types
+## CLI Entry Points (`cmd/scraper`)
 
-| Package | Implemented |
-|---------|-------------|
-| **cmd/scraper** | CLI: `scrape` subcommand; wires ConfigManager → Fetcher → GenericEngine → JSON. |
-| **internal/provider** | `Fetcher` interface; `HTTPFetcher`, `BrowserFetcher`. Chosen by config (`fetcher: "http"` \| `"browser"`). |
-| **internal/scraper** | **Config:** `SiteConfig` (slug, target_model, base_url, fetcher, Indexing, Detail), `IndexingConfig`, `DetailConfig`, `FieldConfig`. **Loader:** `ConfigManager` (load YAML dir, `GetConfig(slug)`, `GetFetcher(name)`). **Indexer:** `GenericIndexer` + `IndexItem`, `IndexResult`; uses `Indexing` selectors (entry, container, name, url, next). **Engine:** `GenericEngine.Parse(html, config)` → model via ModelRegistry + Detail.Fields + reflection; then `DataValidator.Validate(model)`. |
-| **internal/schema** | **Models:** `EventSchema` (Title, Description, StartTime, EndTime, Venue*, Price); `ModelRegistry` (name → constructor). **Validation:** `SanitizeStruct` (trim, normalize, strip non-graphic); `DataValidator` (go-playground/validator, custom rules e.g. `is-future`); `Validate(s)` runs sanitize then validate, returns `[]ValidationError`. |
+- **`zest scrape <slug> <url>`**  
+  Uses `scraper.ConfigManager` to load a YAML `SiteConfig` by `slug`, resolves a `Fetcher` (`http`/`browser`), fetches HTML, and runs `GenericEngine.Parse(html, config)` to build a schema-backed model. The model is passed through `schema.DataValidator` (sanitize + validate) and printed as pretty JSON to stdout.
 
----
+- **`zest index <slug> <start-url>`**  
+  Builds `ConfigManager`, `GenericEngine`, `GenericIndexer`, a `schema.DataValidator`, an in‑memory `Queue`, and a `Worker`, then creates an `Orchestrator`. It seeds a single `index` `Job` for `start-url`, starts N workers, and blocks until the CLI context is cancelled (e.g. Ctrl+C).
 
-## Dependencies
+Key types used here:
 
-- **main** uses ConfigManager (SiteConfig + Fetcher) and GenericEngine (schema-agnostic given HTML + config).
-- **GenericEngine** depends on schema: ModelRegistry, DataValidator; no dependency on ConfigManager or provider.
-- **GenericIndexer** uses SiteConfig.Indexing and DataValidator; produces IndexResult; not used in main.
-- **Fetcher** used only in main (and tests); engine/indexer are HTML-in, result-out.
+- **`SiteConfig` (YAML)**: declares target model, fetcher type, and CSS selectors for index/detail pages.
+- **`Fetcher` interface**: implemented by HTTP / browser-backed fetchers; returns raw HTML for a URL.
+- **`GenericEngine` + `GenericIndexer`**: pure HTML-in, data-out components that do not know about the CLI.
 
 ---
 
-## Not Yet Wired
+## Core Orchestrator Types (`internal/orchestrator`)
 
-- Indexer → CLI: no `scrape index` or index→detail loop in CLI.
-- Indexer’s validator field is reserved; index data is not validated today.
+- **`Job`**  
+  Lightweight unit of work: `Job{ID, SiteSlug, Type("index"|"scrape"), URL, Depth, Retries, MaxRetries, CreatedAt}`.  
+  `ID` is a deterministic hash of `SiteSlug:URL`, used with an in-memory `visited` `sync.Map` to deduplicate work before enqueueing.
+
+- **`Queue` interface**  
+  Abstracts job transport: `Push(ctx, *Job)`, `Pop(ctx) (*Job, error)`, `Close(ctx)`.  
+  The current implementation is `MemoryQueue`, backed by a buffered `chan Job`, used by the CLI orchestrator.
+
+- **`ScrapeResult`**  
+  Worker output: `ScrapeResult{JobID, SiteSlug, Type, Index *IndexData, Scrape *ScrapeData, Error string}`.  
+  - `IndexData{Items []string, NextURL string}`: URLs discovered from an index page.  
+  - `ScrapeData{Model any}`: validated domain model instance from a detail page.
+
+---
+
+## Worker Responsibilities (`Worker`)
+
+- **Dependencies**: `*scraper.ConfigManager`, `*scraper.GenericEngine`, `*scraper.GenericIndexer`.
+- **Processing loop (per job)**:
+  1. Look up `SiteConfig` via `ConfigManager.GetConfig(job.SiteSlug)`.
+  2. Resolve the configured `Fetcher` and `Fetch(ctx, job.URL)` to get HTML.
+  3. Branch by `job.Type`:
+     - **Index job**: `GenericIndexer.Index(html, config)` → build `IndexData` from item URLs and `NextUrl`.
+     - **Scrape job**: `GenericEngine.Parse(html, config)` → build `ScrapeData` with the parsed model.
+  4. Attach any error message to `ScrapeResult.Error` instead of panicking; the orchestrator can later add retries or dead-letter handling.
+
+The worker is intentionally stateless beyond its shared dependencies; it can be scaled by simply adding more worker goroutines in the orchestrator.
+
+---
+
+## Orchestrator Behavior (`Orchestrator`)
+
+- **Construction**: `NewOrchestrator(queue Queue, worker *Worker)` creates an `Orchestrator` with:
+  - A `Queue` implementation.
+  - A single shared `Worker`.
+  - A buffered `resultQueue chan ScrapeResult`.
+  - An in-memory `visited sync.Map` for de‑duping jobs by ID.
+
+- **Start / workers**: `Start(ctx, numWorkers)` spins up `numWorkers` goroutines. Each goroutine:
+  - Calls `queue.Pop(ctx)` to pull a `Job`.
+  - Runs `worker.ProcessJob(job)`.
+  - Sends the resulting `ScrapeResult` on `resultQueue`.
+
+- **Enqueue**: `Enqueue(ctx, slug, jobType, url, depth)` constructs a `Job`, checks `visited` (dedupe), and calls `queue.Push`. This ensures the same `(slug, url)` pair is only processed once, regardless of how many times it is discovered.
+
+- **Result handling**: a listener goroutine consumes `resultQueue`:
+  - **On error**: logs and drops the result (retry logic is stubbed for future use).
+  - **On index result**: enqueues one `scrape` job per discovered URL, and, if `NextURL` is non-empty, enqueues another `index` job for the next page (with incremented depth for future max-depth policies).
+  - **On scrape result**: logs the successful model; this is the extension point for persisting to a DB, message bus, etc.
+
+Together, these components implement a simple, concurrent crawl: index pages fan out into detail pages and subsequent index pages, while the worker encapsulates all scraping/indexing logic behind clear interfaces.
