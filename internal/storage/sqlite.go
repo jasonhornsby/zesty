@@ -68,7 +68,7 @@ func (s *SQLiteStorage) Save(ctx context.Context, item Item) error {
 }
 
 func (s *SQLiteStorage) GetItemByID(ctx context.Context, id string) (Item, error) {
-	slog.Info("Getting item by ID", "id", id)
+	slog.Debug("Getting item by ID", "id", id)
 	query := `
 		SELECT id, schema_name, schema_version, site_slug, url, scraped_at, data
 		FROM items
@@ -93,7 +93,7 @@ func (s *SQLiteStorage) GetItemByID(ctx context.Context, id string) (Item, error
 		&dataStr,
 	)
 	if err != nil {
-		slog.Error("Failed to get item", "error", err)
+		slog.Debug("Failed to get item", "error", err)
 		return Item{}, fmt.Errorf("failed to get item: %w", err)
 	}
 

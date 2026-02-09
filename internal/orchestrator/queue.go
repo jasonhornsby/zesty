@@ -2,12 +2,12 @@ package orchestrator
 
 import (
 	"context"
-	"log/slog"
 )
 
 type Queue interface {
 	Push(ctx context.Context, job *Job) error
 	Pop(ctx context.Context) (*Job, error)
+	Len() int
 	Close(ctx context.Context) error
 }
 
@@ -24,7 +24,6 @@ func NewMemoryQueue(buffer int) *MemoryQueue {
 func (mq *MemoryQueue) Push(ctx context.Context, job *Job) error {
 	select {
 	case mq.ch <- *job:
-		slog.Info("Pushed job to queue", "cap", cap(mq.ch), "len", len(mq.ch))
 		return nil
 	case <-ctx.Done():
 		return ctx.Err()
@@ -34,11 +33,14 @@ func (mq *MemoryQueue) Push(ctx context.Context, job *Job) error {
 func (mq *MemoryQueue) Pop(ctx context.Context) (*Job, error) {
 	select {
 	case job := <-mq.ch:
-		slog.Info("Popped job from queue", "cap", cap(mq.ch), "len", len(mq.ch))
 		return &job, nil
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
+}
+
+func (mq *MemoryQueue) Len() int {
+	return len(mq.ch)
 }
 
 func (mq *MemoryQueue) Close(ctx context.Context) error {

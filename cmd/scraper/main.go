@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"log/slog"
 	"os"
 	"os/signal"
 	"syscall"
@@ -112,8 +113,8 @@ func main() {
 
 					orch := orchestrator.NewOrchestrator(queue, worker, sqliteStorage)
 
-					fmt.Printf("Starting Orchestrator for [%s] at %s\n", configSlug, startURL)
-					fmt.Println("Press Ctrl+C to stop...")
+					slog.Info("Starting Orchestrator", "config_slug", configSlug, "start_url", startURL)
+					slog.Info("Press Ctrl+C to stop...")
 
 					// Start the Orchestrator with 10 workers
 					orch.Start(ctx, 10)
@@ -131,7 +132,7 @@ func main() {
 					signal.Notify(sigChan, os.Interrupt, syscall.SIGTERM)
 					// Block and wait until the context is cancelled (Ctrl+C)
 					<-sigChan
-					fmt.Println("\nShutting down gracefully...")
+					slog.Info("Shutting down gracefully...")
 					return nil
 				},
 			},

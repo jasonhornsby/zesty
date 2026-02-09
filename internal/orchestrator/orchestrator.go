@@ -2,32 +2,39 @@ package orchestrator
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 	"zest/internal/storage"
 )
 
 type Orchestrator struct {
-	queue       Queue
-	worker      *Worker
-	storage     storage.Storage
-	resultQueue chan ScrapeResult
-	visited     sync.Map
+	queue         Queue
+	worker        *Worker
+	storage       storage.Storage
+	resultQueue   chan ScrapeResult
+	visited       sync.Map
+	activeWorkers int32
+	totalDone     int32
 }
 
 func NewOrchestrator(q Queue, w *Worker, s storage.Storage) *Orchestrator {
 	return &Orchestrator{
-		queue:       q,
-		worker:      w,
-		storage:     s,
-		resultQueue: make(chan ScrapeResult, 100),
+		queue:         q,
+		worker:        w,
+		storage:       s,
+		resultQueue:   make(chan ScrapeResult, 100),
+		activeWorkers: 0,
+		totalDone:     0,
 	}
 }
 
 func (o *Orchestrator) Start(ctx context.Context, numWorkers int) error {
 	slog.Info("Starting orchestrator", "num_workers", numWorkers)
+
+	go o.pulse(ctx)
+
 	for i := range numWorkers {
 		go func(i int) {
 			for {
@@ -35,9 +42,12 @@ func (o *Orchestrator) Start(ctx context.Context, numWorkers int) error {
 				if err != nil {
 					return
 				}
+				atomic.AddInt32(&o.activeWorkers, 1)
 				slog.Info("Job received", "worker", i, "job", job.ID)
 				result := o.worker.ProcessJob(job)
 				o.resultQueue <- result
+				atomic.AddInt32(&o.activeWorkers, -1)
+				atomic.AddInt32(&o.totalDone, 1)
 			}
 		}(i)
 	}
@@ -60,8 +70,6 @@ func (o *Orchestrator) Enqueue(ctx context.Context, slug string, schemaVersion s
 	if _, loaded := o.visited.LoadOrStore(job.ID, true); loaded {
 		return nil
 	}
-
-	slog.Info("Enqueuing job", "job", job.ID, "type", jType)
 	return o.queue.Push(ctx, job)
 }
 
@@ -77,11 +85,11 @@ func (o *Orchestrator) listen(ctx context.Context) {
 
 			if res.Error != "" {
 				// TODO: Potential future logic: Increment retry count and re-push to queue
-				fmt.Printf("Error processing %s (%s): %v\n", res.Type, res.JobID, res.Error)
+				slog.Error("Error processing result", "type", res.Type, "job_id", res.JobID, "error", res.Error)
 				continue
 			}
 
-			slog.Info("Result received", "result", res.JobID, "type", res.Type)
+			slog.Debug("Result received", "result", res.JobID, "type", res.Type)
 
 			switch res.Type {
 			case JobTypeIndex:
@@ -93,13 +101,28 @@ func (o *Orchestrator) listen(ctx context.Context) {
 	}
 }
 
+func (o *Orchestrator) pulse(ctx context.Context) {
+	ticker := time.NewTicker(5 * time.Second)
+	for {
+		select {
+		case <-ticker.C:
+			active := atomic.LoadInt32(&o.activeWorkers)
+			total := atomic.LoadInt32(&o.totalDone)
+			slog.Info("Pulse", "active_workers", active, "total_done", total, "queue_len", o.queue.Len())
+		case <-ctx.Done():
+			ticker.Stop()
+			return
+		}
+	}
+}
+
 func (o *Orchestrator) handleIndexResult(ctx context.Context, res ScrapeResult) {
 	if res.Index == nil {
 		slog.Error("Index result received with no index", "result", res.JobID)
 		return
 	}
 
-	slog.Info("Index result received", "result", res.JobID, "items", len(res.Index.Items), "next_url", res.Index.NextURL)
+	slog.Debug("Index result received", "result", res.JobID, "items", len(res.Index.Items), "next_url", res.Index.NextURL)
 
 	cfg, ok := o.worker.configManager.GetConfig(res.SiteSlug)
 	if !ok {
@@ -111,7 +134,7 @@ func (o *Orchestrator) handleIndexResult(ctx context.Context, res ScrapeResult) 
 	for _, url := range res.Index.Items {
 		err := o.Enqueue(ctx, res.SiteSlug, cfg.Version, JobTypeScrape, url, 0)
 		if err != nil {
-			fmt.Printf("Failed to enqueue detail job: %v\n", err)
+			slog.Error("Failed to enqueue detail job", "error", err)
 		}
 	}
 
@@ -120,7 +143,7 @@ func (o *Orchestrator) handleIndexResult(ctx context.Context, res ScrapeResult) 
 		// Increment depth to allow for a "MaxDepth" safety cutoff later
 		err := o.Enqueue(ctx, res.SiteSlug, cfg.Version, JobTypeIndex, res.Index.NextURL, 1)
 		if err != nil {
-			fmt.Printf("Failed to enqueue next index page: %v\n", err)
+			slog.Error("Failed to enqueue next index page", "error", err)
 		}
 	}
 }
@@ -131,7 +154,7 @@ func (o *Orchestrator) handleScrapeResult(ctx context.Context, res ScrapeResult)
 		return
 	}
 
-	slog.Info("Scrape result received", "result", res.JobID)
+	slog.Debug("Scrape result received", "result", res.JobID)
 
 	cfg, ok := o.worker.configManager.GetConfig(res.SiteSlug)
 	if !ok {
