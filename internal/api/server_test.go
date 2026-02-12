@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"testing"
 	"time"
+	"zest/internal/config"
 	"zest/internal/orchestrator"
 	"zest/internal/storage"
 
@@ -40,6 +41,18 @@ func (m *mockStorage) GetItems(_ context.Context, params storage.GetItemsParams)
 		return nil, m.err
 	}
 	return m.items, nil
+}
+
+func (m *mockStorage) GetSiteConfig(_ context.Context, slug string) (config.SiteConfig, error) {
+	return config.SiteConfig{}, fmt.Errorf("site config not found: %s", slug)
+}
+
+func (m *mockStorage) ListSiteConfigs(_ context.Context) ([]config.SiteConfig, error) {
+	return nil, nil
+}
+
+func (m *mockStorage) SaveSiteConfig(_ context.Context, _ config.SiteConfig) error {
+	return nil
 }
 
 func (m *mockStorage) Close() error {

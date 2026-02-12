@@ -3,6 +3,8 @@ package storage
 import (
 	"context"
 	"time"
+
+	"zest/internal/config"
 )
 
 type Item struct {
@@ -29,6 +31,10 @@ type Storage interface {
 	Save(context.Context, Item) error
 	GetItemByID(context.Context, string) (Item, error)
 	GetItems(context.Context, GetItemsParams) ([]Item, error)
+
+	GetSiteConfig(context.Context, string) (config.SiteConfig, error)
+	ListSiteConfigs(context.Context) ([]config.SiteConfig, error)
+	SaveSiteConfig(context.Context, config.SiteConfig) error
 
 	Close() error
 }

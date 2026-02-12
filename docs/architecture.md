@@ -7,14 +7,20 @@ Short, code-level view of what actually runs today.
 ## CLI Entry Points (`cmd/scraper`)
 
 - **`zest scrape <slug> <url>`**  
-  Uses `scraper.ConfigManager` to load a YAML `SiteConfig` by `slug`, resolves a `Fetcher` (`http`/`browser`), fetches HTML, and runs `GenericEngine.Parse(html, config)` to build a schema-backed model. The model is passed through `schema.DataValidator` (sanitize + validate) and printed as pretty JSON to stdout.
+  Uses `scraper.ConfigManager` to load a `SiteConfig` by `slug` from the database, resolves a `Fetcher` (`http`/`browser`), fetches HTML, and runs `GenericEngine.Parse(html, config)` to build a schema-backed model. The model is passed through `schema.DataValidator` (sanitize + validate) and printed as pretty JSON to stdout.
 
 - **`zest index <slug> <start-url>`**  
-  Builds `ConfigManager`, `GenericEngine`, `GenericIndexer`, a `schema.DataValidator`, an in‑memory `Queue`, and a `Worker`, then creates an `Orchestrator`. It seeds a single `index` `Job` for `start-url`, starts N workers, and blocks until the CLI context is cancelled (e.g. Ctrl+C).
+  Builds `ConfigManager` (backed by storage), `GenericEngine`, `GenericIndexer`, a `schema.DataValidator`, an in‑memory `Queue`, and a `Worker`, then creates an `Orchestrator`. It seeds a single `index` `Job` for `start-url`, starts N workers, and blocks until the CLI context is cancelled (e.g. Ctrl+C).
+
+- **`zest serve`**  
+  Starts the API server with the orchestrator and storage. Uses the same DB-backed `ConfigManager`.
+
+- **`zest import-configs [config-dir]`**  
+  Imports YAML config files from a directory into the SQLite database. Run once to migrate existing YAML configs. Default directory is `configs/`.
 
 Key types used here:
 
-- **`SiteConfig` (YAML)**: declares target model, fetcher type, and CSS selectors for index/detail pages.
+- **`SiteConfig` (DB)**: stored in the `site_configs` table (SQLite). Declares target model, fetcher type, and CSS selectors for index/detail pages. Nested `IndexingConfig` and `DetailConfig` are stored as JSON.
 - **`Fetcher` interface**: implemented by HTTP / browser-backed fetchers; returns raw HTML for a URL.
 - **`GenericEngine` + `GenericIndexer`**: pure HTML-in, data-out components that do not know about the CLI.
 
@@ -54,9 +60,10 @@ The worker is intentionally stateless beyond its shared dependencies; it can be 
 
 ## Orchestrator Behavior (`Orchestrator`)
 
-- **Construction**: `NewOrchestrator(queue Queue, worker *Worker)` creates an `Orchestrator` with:
+- **Construction**: `NewOrchestrator(queue Queue, worker *Worker, storage Storage)` creates an `Orchestrator` with:
   - A `Queue` implementation.
   - A single shared `Worker`.
+  - A `Storage` implementation (e.g. SQLite) for persisting scraped items.
   - A buffered `resultQueue chan ScrapeResult`.
   - An in-memory `visited sync.Map` for de‑duping jobs by ID.
 
@@ -70,6 +77,6 @@ The worker is intentionally stateless beyond its shared dependencies; it can be 
 - **Result handling**: a listener goroutine consumes `resultQueue`:
   - **On error**: logs and drops the result (retry logic is stubbed for future use).
   - **On index result**: enqueues one `scrape` job per discovered URL, and, if `NextURL` is non-empty, enqueues another `index` job for the next page (with incremented depth for future max-depth policies).
-  - **On scrape result**: logs the successful model; this is the extension point for persisting to a DB, message bus, etc.
+  - **On scrape result**: saves the model to `Storage` (e.g. SQLite `items` table).
 
 Together, these components implement a simple, concurrent crawl: index pages fan out into detail pages and subsequent index pages, while the worker encapsulates all scraping/indexing logic behind clear interfaces.

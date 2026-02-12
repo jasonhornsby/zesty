@@ -10,6 +10,7 @@ import (
 	"os/signal"
 	"syscall"
 	"zest/internal/api"
+	"zest/internal/config"
 	"zest/internal/orchestrator"
 	"zest/internal/schema"
 	"zest/internal/scraper"
@@ -40,8 +41,14 @@ func main() {
 					fmt.Println("Config slug: ", configSlug)
 					fmt.Println("URL: ", url)
 
-					// Load the config
-					cm, err := scraper.NewConfigManager("configs")
+					// Load the config from database
+					sqliteStorage, err := storage.NewSQLiteStorage("main.db")
+					if err != nil {
+						return fmt.Errorf("failed to initialize storage: %v", err)
+					}
+					defer sqliteStorage.Close()
+
+					cm, err := scraper.NewConfigManager(sqliteStorage)
 					if err != nil {
 						return fmt.Errorf("failed to load config: %v", err)
 					}
@@ -90,7 +97,14 @@ func main() {
 					configSlug := cmd.Args().Get(0)
 					startURL := cmd.Args().Get(1)
 
-					cm, err := scraper.NewConfigManager("configs")
+					// Initialize storage first, then config manager
+					sqliteStorage, err := storage.NewSQLiteStorage("main.db")
+					if err != nil {
+						return fmt.Errorf("failed to initialize storage: %v", err)
+					}
+					defer sqliteStorage.Close()
+
+					cm, err := scraper.NewConfigManager(sqliteStorage)
 					if err != nil {
 						return err
 					}
@@ -105,12 +119,6 @@ func main() {
 
 					// Initialize our queue (In-Memory for now)
 					queue := orchestrator.NewMemoryQueue(100)
-					// Initialize our storage (SQLite for now)
-					sqliteStorage, err := storage.NewSQLiteStorage("main.db")
-
-					if err != nil {
-						return fmt.Errorf("failed to initialize storage: %v", err)
-					}
 
 					orch := orchestrator.NewOrchestrator(queue, worker, sqliteStorage)
 
@@ -141,7 +149,13 @@ func main() {
 				Name:  "serve",
 				Usage: "(serve) Starts the API-Server",
 				Action: func(ctx context.Context, cmd *cli.Command) error {
-					cm, err := scraper.NewConfigManager("configs")
+					sqliteStorage, err := storage.NewSQLiteStorage("main.db")
+					if err != nil {
+						return fmt.Errorf("failed to initialize storage: %v", err)
+					}
+					defer sqliteStorage.Close()
+
+					cm, err := scraper.NewConfigManager(sqliteStorage)
 					if err != nil {
 						return fmt.Errorf("failed to load config: %v", err)
 					}
@@ -150,17 +164,44 @@ func main() {
 					indexer := scraper.NewGenericIndexer(validator)
 					queue := orchestrator.NewMemoryQueue(100)
 					worker := orchestrator.NewWorker(cm, engine, indexer)
-					storage, err := storage.NewSQLiteStorage("main.db")
-					if err != nil {
-						return fmt.Errorf("failed to initialize storage: %v", err)
-					}
-					orch := orchestrator.NewOrchestrator(queue, worker, storage)
+					orch := orchestrator.NewOrchestrator(queue, worker, sqliteStorage)
 					orch.Start(ctx, 10)
 
-					server := api.NewServer(orch, storage)
+					server := api.NewServer(orch, sqliteStorage)
 					slog.Info("Starting API Server on port 8080")
 					slog.Info("Press Ctrl+C to stop...")
 					return server.Start(":8080")
+				},
+			},
+			{
+				Name:  "import-configs",
+				Usage: "(import-configs [config-dir]) Imports YAML config files from a directory into the database",
+				Action: func(ctx context.Context, cmd *cli.Command) error {
+					configDir := "configs"
+					if cmd.Args().Len() > 0 {
+						configDir = cmd.Args().Get(0)
+					}
+
+					configs, err := config.LoadFromYAMLDir(configDir)
+					if err != nil {
+						return fmt.Errorf("failed to load configs from %s: %w", configDir, err)
+					}
+
+					sqliteStorage, err := storage.NewSQLiteStorage("main.db")
+					if err != nil {
+						return fmt.Errorf("failed to initialize storage: %v", err)
+					}
+					defer sqliteStorage.Close()
+
+					for _, cfg := range configs {
+						if err := sqliteStorage.SaveSiteConfig(ctx, cfg); err != nil {
+							return fmt.Errorf("failed to save config %s: %w", cfg.Slug, err)
+						}
+						slog.Info("Imported config", "slug", cfg.Slug)
+					}
+
+					slog.Info("Import complete", "count", len(configs))
+					return nil
 				},
 			},
 		},

@@ -8,6 +8,8 @@ import (
 	"log/slog"
 	"time"
 
+	"zest/internal/config"
+
 	_ "modernc.org/sqlite"
 )
 
@@ -21,8 +23,8 @@ func NewSQLiteStorage(dbPath string) (*SQLiteStorage, error) {
 		return nil, fmt.Errorf("failed to open database: %w", err)
 	}
 
-	query := `
-		CREATE TABLE IF NOT EXISTS items (
+	queries := []string{
+		`CREATE TABLE IF NOT EXISTS items (
 			id TEXT PRIMARY KEY,
 			schema_name TEXT NOT NULL,
 			schema_version TEXT NOT NULL,
@@ -30,12 +32,24 @@ func NewSQLiteStorage(dbPath string) (*SQLiteStorage, error) {
 			url TEXT NOT NULL,
 			scraped_at TEXT NOT NULL,
 			data TEXT NOT NULL
-		)
-	`
+		)`,
+		`CREATE TABLE IF NOT EXISTS site_configs (
+			slug TEXT PRIMARY KEY,
+			name TEXT NOT NULL,
+			target_model TEXT NOT NULL,
+			base_url TEXT,
+			fetcher TEXT NOT NULL,
+			version TEXT,
+			indexing TEXT NOT NULL,
+			detail TEXT NOT NULL
+		)`,
+	}
 
-	_, err = db.Exec(query)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create table: %w", err)
+	for _, query := range queries {
+		_, err = db.Exec(query)
+		if err != nil {
+			return nil, fmt.Errorf("failed to create table: %w", err)
+		}
 	}
 
 	slog.Info("Database initialized")
@@ -195,6 +209,137 @@ func (s *SQLiteStorage) GetItems(ctx context.Context, params GetItemsParams) ([]
 	}
 
 	return items, nil
+}
+
+func (s *SQLiteStorage) GetSiteConfig(ctx context.Context, slug string) (config.SiteConfig, error) {
+	query := `
+		SELECT slug, name, target_model, base_url, fetcher, version, indexing, detail
+		FROM site_configs
+		WHERE slug = ?
+	`
+	row := s.db.QueryRowContext(ctx, query, slug)
+
+	var (
+		cfg          config.SiteConfig
+		indexingJSON string
+		detailJSON   string
+	)
+
+	err := row.Scan(
+		&cfg.Slug,
+		&cfg.Name,
+		&cfg.TargetModel,
+		&cfg.BaseURL,
+		&cfg.Fetcher,
+		&cfg.Version,
+		&indexingJSON,
+		&detailJSON,
+	)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return config.SiteConfig{}, fmt.Errorf("site config not found: %s", slug)
+		}
+		return config.SiteConfig{}, fmt.Errorf("failed to get site config: %w", err)
+	}
+
+	if err := json.Unmarshal([]byte(indexingJSON), &cfg.Indexing); err != nil {
+		return config.SiteConfig{}, fmt.Errorf("failed to unmarshal indexing config: %w", err)
+	}
+	if err := json.Unmarshal([]byte(detailJSON), &cfg.Detail); err != nil {
+		return config.SiteConfig{}, fmt.Errorf("failed to unmarshal detail config: %w", err)
+	}
+
+	return cfg, nil
+}
+
+func (s *SQLiteStorage) ListSiteConfigs(ctx context.Context) ([]config.SiteConfig, error) {
+	query := `
+		SELECT slug, name, target_model, base_url, fetcher, version, indexing, detail
+		FROM site_configs
+		ORDER BY slug
+	`
+	rows, err := s.db.QueryContext(ctx, query)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list site configs: %w", err)
+	}
+	defer rows.Close()
+
+	var configs []config.SiteConfig
+	for rows.Next() {
+		var (
+			cfg          config.SiteConfig
+			indexingJSON string
+			detailJSON   string
+		)
+
+		if err := rows.Scan(
+			&cfg.Slug,
+			&cfg.Name,
+			&cfg.TargetModel,
+			&cfg.BaseURL,
+			&cfg.Fetcher,
+			&cfg.Version,
+			&indexingJSON,
+			&detailJSON,
+		); err != nil {
+			return nil, fmt.Errorf("failed to scan site config: %w", err)
+		}
+
+		if err := json.Unmarshal([]byte(indexingJSON), &cfg.Indexing); err != nil {
+			return nil, fmt.Errorf("failed to unmarshal indexing config: %w", err)
+		}
+		if err := json.Unmarshal([]byte(detailJSON), &cfg.Detail); err != nil {
+			return nil, fmt.Errorf("failed to unmarshal detail config: %w", err)
+		}
+
+		configs = append(configs, cfg)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("rows iteration error: %w", err)
+	}
+
+	return configs, nil
+}
+
+func (s *SQLiteStorage) SaveSiteConfig(ctx context.Context, cfg config.SiteConfig) error {
+	indexingJSON, err := json.Marshal(cfg.Indexing)
+	if err != nil {
+		return fmt.Errorf("failed to marshal indexing config: %w", err)
+	}
+	detailJSON, err := json.Marshal(cfg.Detail)
+	if err != nil {
+		return fmt.Errorf("failed to marshal detail config: %w", err)
+	}
+
+	query := `
+		INSERT INTO site_configs (slug, name, target_model, base_url, fetcher, version, indexing, detail)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(slug) DO UPDATE SET
+		name = excluded.name,
+		target_model = excluded.target_model,
+		base_url = excluded.base_url,
+		fetcher = excluded.fetcher,
+		version = excluded.version,
+		indexing = excluded.indexing,
+		detail = excluded.detail
+	`
+
+	_, err = s.db.ExecContext(ctx, query,
+		cfg.Slug,
+		cfg.Name,
+		cfg.TargetModel,
+		cfg.BaseURL,
+		cfg.Fetcher,
+		cfg.Version,
+		indexingJSON,
+		detailJSON,
+	)
+	if err != nil {
+		return fmt.Errorf("failed to save site config: %w", err)
+	}
+
+	return nil
 }
 
 func (s *SQLiteStorage) Close() error {

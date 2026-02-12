@@ -13,8 +13,10 @@ func TestGenericIndexer_Index_BennetsLane(t *testing.T) {
 	_, filename, _, _ := runtime.Caller(0)
 	testDir := filepath.Dir(filename)
 
-	configDir := filepath.Join(testDir, "..", "..", "configs")
-	cm, err := NewConfigManager(configDir)
+	s := storageWithConfig(t, bennettsLaneConfig())
+	defer s.Close()
+
+	cm, err := NewConfigManager(s)
 	if err != nil {
 		t.Fatalf("Failed to create config manager: %v", err)
 	}

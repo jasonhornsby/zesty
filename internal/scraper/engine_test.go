@@ -12,7 +12,10 @@ func TestGenericEngine_Parse(t *testing.T) {
 	_, filename, _, _ := runtime.Caller(0)
 	testDir := filepath.Dir(filename)
 
-	cm, err := NewConfigManager(filepath.Join(testDir, "test_configs"))
+	s := storageWithConfig(t, bennettsLaneConfig())
+	defer s.Close()
+
+	cm, err := NewConfigManager(s)
 	if err != nil {
 		t.Fatalf("Failed to load config: %v", err)
 	}

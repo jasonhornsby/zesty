@@ -1,48 +1,28 @@
 package scraper
 
 import (
+	"context"
 	"fmt"
-	"log"
-	"os"
-	"path/filepath"
 	"zest/internal/provider"
-
-	"gopkg.in/yaml.v2"
+	"zest/internal/storage"
 )
 
 type ConfigManager struct {
 	Configs map[string]SiteConfig
 }
 
-func NewConfigManager(configDir string) (*ConfigManager, error) {
+func NewConfigManager(s storage.Storage) (*ConfigManager, error) {
 	cm := &ConfigManager{
 		Configs: make(map[string]SiteConfig),
 	}
 
-	files, err := os.ReadDir(configDir)
+	configs, err := s.ListSiteConfigs(context.Background())
 	if err != nil {
-		log.Fatalf("Failed to read config directory: %v", err)
+		return nil, fmt.Errorf("failed to list site configs: %w", err)
 	}
 
-	for _, file := range files {
-		if filepath.Ext(file.Name()) != ".yaml" && filepath.Ext(file.Name()) != ".yml" {
-			fmt.Println("Skipping file", file.Name(), "not a yaml or yml file")
-			continue
-		}
-
-		path := filepath.Join(configDir, file.Name())
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return nil, fmt.Errorf("failed to read config file: %v", err)
-		}
-
-		var config SiteConfig
-		err = yaml.Unmarshal(data, &config)
-		if err != nil {
-			return nil, fmt.Errorf("failed to unmarshal config file: %v", err)
-		}
-
-		cm.Configs[config.Slug] = config
+	for _, cfg := range configs {
+		cm.Configs[cfg.Slug] = cfg
 	}
 
 	return cm, nil
