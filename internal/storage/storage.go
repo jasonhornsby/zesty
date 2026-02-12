@@ -2,10 +2,14 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"zest/internal/config"
 )
+
+// ErrNotFound is returned when a requested resource (item, site config) does not exist.
+var ErrNotFound = errors.New("not found")
 
 type Item struct {
 	// Meta

@@ -6,7 +6,7 @@ alwaysApply: false
 
 # Zest Frontend Rules
 
-**Full spec:** [docs/frontend-spec.md](../../docs/frontend-spec.md)
+**Full spec:** [docs/frontend-spec.md](docs/frontend-spec.md)
 
 ## Key Constraints
 

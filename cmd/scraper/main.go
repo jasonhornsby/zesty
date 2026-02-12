@@ -133,7 +133,7 @@ func main() {
 					if !ok {
 						return fmt.Errorf("config not found: %s", configSlug)
 					}
-					err = orch.Enqueue(ctx, configSlug, config.Version, orchestrator.JobTypeIndex, startURL, 1)
+					_, err = orch.Enqueue(ctx, configSlug, config.Version, orchestrator.JobTypeIndex, startURL, 1)
 					if err != nil {
 						return fmt.Errorf("failed to seed initial job: %w", err)
 					}

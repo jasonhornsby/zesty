@@ -1,8 +1,6 @@
 package api
 
 import (
-	"net/http"
-	"strconv"
 	"zest/internal/orchestrator"
 	"zest/internal/storage"
 
@@ -37,40 +35,16 @@ func (s *Server) setupRoutes() {
 	v1 := s.router.Group("/v1")
 	{
 		v1.GET("/items", s.handleGetItems)
+		v1.GET("/items/:id", s.handleGetItemByID)
 	}
 
 	admin := s.router.Group("/admin")
 	{
 		admin.GET("/status", s.handleGetStatus)
+		admin.GET("/sites", s.handleListSiteConfigs)
+		admin.GET("/sites/:slug", s.handleGetSiteConfig)
+		admin.PUT("/sites/:slug", s.handleSaveSiteConfig)
+		admin.POST("/jobs/index", s.handleEnqueueIndex)
+		admin.POST("/jobs/scrape", s.handleEnqueueScrape)
 	}
-}
-
-func (s *Server) handleGetItems(c *gin.Context) {
-	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "50"))
-	offset, _ := strconv.Atoi(c.DefaultQuery("offset", "0"))
-
-	params := storage.GetItemsParams{
-		SchemaName: c.Query("schema_name"),
-		SiteSlug:   c.Query("site_slug"),
-		Limit:      limit,
-		Offset:     offset,
-	}
-
-	items, err := s.storage.GetItems(c.Request.Context(), params)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
-
-	c.JSON(http.StatusOK, gin.H{
-		"items":  items,
-		"count":  len(items),
-		"limit":  limit,
-		"offset": offset,
-	})
-}
-
-func (s *Server) handleGetStatus(c *gin.Context) {
-	status := s.orch.Status()
-	c.JSON(http.StatusOK, status)
 }

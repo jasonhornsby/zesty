@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -108,6 +109,9 @@ func (s *SQLiteStorage) GetItemByID(ctx context.Context, id string) (Item, error
 	)
 	if err != nil {
 		slog.Debug("Failed to get item", "error", err)
+		if errors.Is(err, sql.ErrNoRows) {
+			return Item{}, ErrNotFound
+		}
 		return Item{}, fmt.Errorf("failed to get item: %w", err)
 	}
 
@@ -236,8 +240,8 @@ func (s *SQLiteStorage) GetSiteConfig(ctx context.Context, slug string) (config.
 		&detailJSON,
 	)
 	if err != nil {
-		if err == sql.ErrNoRows {
-			return config.SiteConfig{}, fmt.Errorf("site config not found: %s", slug)
+		if errors.Is(err, sql.ErrNoRows) {
+			return config.SiteConfig{}, ErrNotFound
 		}
 		return config.SiteConfig{}, fmt.Errorf("failed to get site config: %w", err)
 	}

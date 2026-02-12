@@ -70,21 +70,34 @@ func (o *Orchestrator) Start(ctx context.Context, numWorkers int) error {
 	return nil
 }
 
-func (o *Orchestrator) Enqueue(ctx context.Context, slug string, schemaVersion string, jType JobType, url string, depth int) error {
+// EnqueueResult holds the result of an enqueue operation.
+type EnqueueResult struct {
+	JobID    string
+	Enqueued bool
+}
+
+// Enqueue adds a job to the queue. Returns the job ID, whether it was actually enqueued
+// (false if skipped due to deduplication), and any error.
+func (o *Orchestrator) Enqueue(ctx context.Context, slug string, schemaVersion string, jType JobType, url string, depth int) (EnqueueResult, error) {
 	job := NewJob(slug, jType, url, schemaVersion, depth)
+	result := EnqueueResult{JobID: job.ID}
 
 	// Make sure we don't queue a page we already have in the DB
 	item, err := o.storage.GetItemByID(ctx, job.ID)
 	if err == nil && !item.Dirty {
 		slog.Info("Page already in the DB and not dirty, skipping", "job", job.ID)
-		return nil
+		return result, nil
 	}
 
 	// Not sure if I still need this. Since jobs are only written to the DB when the result is processed...
 	if _, loaded := o.visited.LoadOrStore(job.ID, true); loaded {
-		return nil
+		return result, nil
 	}
-	return o.queue.Push(ctx, job)
+	if err := o.queue.Push(ctx, job); err != nil {
+		return result, err
+	}
+	result.Enqueued = true
+	return result, nil
 }
 
 func (o *Orchestrator) listen(ctx context.Context) {
@@ -146,7 +159,7 @@ func (o *Orchestrator) handleIndexResult(ctx context.Context, res ScrapeResult) 
 
 	// Queue the newly discovered Detail pages
 	for _, url := range res.Index.Items {
-		err := o.Enqueue(ctx, res.SiteSlug, cfg.Version, JobTypeScrape, url, 0)
+		_, err := o.Enqueue(ctx, res.SiteSlug, cfg.Version, JobTypeScrape, url, 0)
 		if err != nil {
 			slog.Error("Failed to enqueue detail job", "error", err)
 		}
@@ -155,7 +168,7 @@ func (o *Orchestrator) handleIndexResult(ctx context.Context, res ScrapeResult) 
 	// Queue the "Next Page" of the index if it exists
 	if res.Index.NextURL != "" {
 		// Increment depth to allow for a "MaxDepth" safety cutoff later
-		err := o.Enqueue(ctx, res.SiteSlug, cfg.Version, JobTypeIndex, res.Index.NextURL, 1)
+		_, err := o.Enqueue(ctx, res.SiteSlug, cfg.Version, JobTypeIndex, res.Index.NextURL, 1)
 		if err != nil {
 			slog.Error("Failed to enqueue next index page", "error", err)
 		}

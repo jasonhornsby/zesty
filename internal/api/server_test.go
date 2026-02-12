@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 	"zest/internal/config"
@@ -17,9 +18,12 @@ import (
 
 // mockStorage implements storage.Storage for testing.
 type mockStorage struct {
-	items    []storage.Item
-	err      error
-	lastParams storage.GetItemsParams
+	items              []storage.Item
+	siteConfigs        map[string]config.SiteConfig
+	err                error
+	lastParams         storage.GetItemsParams
+	saveSiteConfigCalls int
+	lastSaveSiteConfig config.SiteConfig
 }
 
 func (m *mockStorage) Save(_ context.Context, _ storage.Item) error {
@@ -32,7 +36,7 @@ func (m *mockStorage) GetItemByID(_ context.Context, id string) (storage.Item, e
 			return item, nil
 		}
 	}
-	return storage.Item{}, fmt.Errorf("item not found: %s", id)
+	return storage.Item{}, storage.ErrNotFound
 }
 
 func (m *mockStorage) GetItems(_ context.Context, params storage.GetItemsParams) ([]storage.Item, error) {
@@ -44,14 +48,28 @@ func (m *mockStorage) GetItems(_ context.Context, params storage.GetItemsParams)
 }
 
 func (m *mockStorage) GetSiteConfig(_ context.Context, slug string) (config.SiteConfig, error) {
-	return config.SiteConfig{}, fmt.Errorf("site config not found: %s", slug)
+	if m.siteConfigs != nil {
+		if cfg, ok := m.siteConfigs[slug]; ok {
+			return cfg, nil
+		}
+	}
+	return config.SiteConfig{}, storage.ErrNotFound
 }
 
 func (m *mockStorage) ListSiteConfigs(_ context.Context) ([]config.SiteConfig, error) {
-	return nil, nil
+	if m.siteConfigs == nil {
+		return nil, nil
+	}
+	configs := make([]config.SiteConfig, 0, len(m.siteConfigs))
+	for _, cfg := range m.siteConfigs {
+		configs = append(configs, cfg)
+	}
+	return configs, nil
 }
 
-func (m *mockStorage) SaveSiteConfig(_ context.Context, _ config.SiteConfig) error {
+func (m *mockStorage) SaveSiteConfig(_ context.Context, cfg config.SiteConfig) error {
+	m.saveSiteConfigCalls++
+	m.lastSaveSiteConfig = cfg
 	return nil
 }
 
@@ -245,5 +263,278 @@ func TestHandleGetStatus(t *testing.T) {
 	}
 	if body.QueueLen != 0 {
 		t.Fatalf("expected queue_len 0, got %d", body.QueueLen)
+	}
+}
+
+func TestHandleGetItemByID_Success(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Second)
+	mock := &mockStorage{
+		items: []storage.Item{
+			{
+				ID:            "abc123",
+				SchemaName:    "event",
+				SchemaVersion: "1.0",
+				SiteSlug:      "test-site",
+				URL:           "https://example.com/1",
+				ScrapedAt:     now,
+				Data:          map[string]any{"title": "Test Event"},
+			},
+		},
+	}
+	srv := newTestServer(mock)
+
+	req := httptest.NewRequest(http.MethodGet, "/v1/items/abc123", nil)
+	w := httptest.NewRecorder()
+	srv.router.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected status 200, got %d", w.Code)
+	}
+
+	var body map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+		t.Fatalf("failed to decode response: %v", err)
+	}
+	if body["id"] != "abc123" {
+		t.Fatalf("expected id abc123, got %v", body["id"])
+	}
+	data := body["data"].(map[string]any)
+	if data["title"] != "Test Event" {
+		t.Fatalf("expected title 'Test Event', got %v", data["title"])
+	}
+}
+
+func TestHandleGetItemByID_NotFound(t *testing.T) {
+	mock := &mockStorage{items: []storage.Item{}}
+	srv := newTestServer(mock)
+
+	req := httptest.NewRequest(http.MethodGet, "/v1/items/nonexistent", nil)
+	w := httptest.NewRecorder()
+	srv.router.ServeHTTP(w, req)
+
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("expected status 404, got %d", w.Code)
+	}
+}
+
+func TestHandleListSiteConfigs_Success(t *testing.T) {
+	mock := &mockStorage{
+		siteConfigs: map[string]config.SiteConfig{
+			"test-site": {
+				Slug:        "test-site",
+				Name:        "Test Site",
+				TargetModel: "event",
+				Fetcher:     "http",
+				Version:     "1.0",
+			},
+		},
+	}
+	srv := newTestServer(mock)
+
+	req := httptest.NewRequest(http.MethodGet, "/admin/sites", nil)
+	w := httptest.NewRecorder()
+	srv.router.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected status 200, got %d", w.Code)
+	}
+
+	var body map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+		t.Fatalf("failed to decode response: %v", err)
+	}
+	sites := body["sites"].([]any)
+	if len(sites) != 1 {
+		t.Fatalf("expected 1 site, got %d", len(sites))
+	}
+	site := sites[0].(map[string]any)
+	if site["slug"] != "test-site" {
+		t.Fatalf("expected slug test-site, got %v", site["slug"])
+	}
+}
+
+func TestHandleGetSiteConfig_Success(t *testing.T) {
+	mock := &mockStorage{
+		siteConfigs: map[string]config.SiteConfig{
+			"test-site": {
+				Slug:        "test-site",
+				Name:        "Test Site",
+				TargetModel: "event",
+				Fetcher:     "http",
+				Version:     "1.0",
+			},
+		},
+	}
+	srv := newTestServer(mock)
+
+	req := httptest.NewRequest(http.MethodGet, "/admin/sites/test-site", nil)
+	w := httptest.NewRecorder()
+	srv.router.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected status 200, got %d", w.Code)
+	}
+
+	var body map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+		t.Fatalf("failed to decode response: %v", err)
+	}
+	if body["slug"] != "test-site" {
+		t.Fatalf("expected slug test-site, got %v", body["slug"])
+	}
+}
+
+func TestHandleGetSiteConfig_NotFound(t *testing.T) {
+	mock := &mockStorage{}
+	srv := newTestServer(mock)
+
+	req := httptest.NewRequest(http.MethodGet, "/admin/sites/nonexistent", nil)
+	w := httptest.NewRecorder()
+	srv.router.ServeHTTP(w, req)
+
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("expected status 404, got %d", w.Code)
+	}
+}
+
+func TestHandleSaveSiteConfig_Success(t *testing.T) {
+	mock := &mockStorage{}
+	srv := newTestServer(mock)
+
+	body := `{"slug":"new-site","name":"New Site","target_model":"event","fetcher":"http","version":"1.0","indexing":{},"detail":{"entry_selector":"","fields":[]}}`
+	req := httptest.NewRequest(http.MethodPut, "/admin/sites/new-site", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	srv.router.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected status 200, got %d, body: %s", w.Code, w.Body.String())
+	}
+	if mock.saveSiteConfigCalls != 1 {
+		t.Fatalf("expected SaveSiteConfig to be called once, got %d", mock.saveSiteConfigCalls)
+	}
+	if mock.lastSaveSiteConfig.Slug != "new-site" || mock.lastSaveSiteConfig.Name != "New Site" {
+		t.Fatalf("expected SaveSiteConfig to be called with slug=new-site, name=New Site, got slug=%q name=%q",
+			mock.lastSaveSiteConfig.Slug, mock.lastSaveSiteConfig.Name)
+	}
+}
+
+func TestHandleSaveSiteConfig_SlugMismatch(t *testing.T) {
+	mock := &mockStorage{}
+	srv := newTestServer(mock)
+
+	body := `{"slug":"other-site","name":"New Site","target_model":"event","fetcher":"http","version":"1.0","indexing":{},"detail":{"entry_selector":"","fields":[]}}`
+	req := httptest.NewRequest(http.MethodPut, "/admin/sites/new-site", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	srv.router.ServeHTTP(w, req)
+
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("expected status 400, got %d, body: %s", w.Code, w.Body.String())
+	}
+	if mock.saveSiteConfigCalls != 0 {
+		t.Fatalf("expected SaveSiteConfig not to be called, got %d calls", mock.saveSiteConfigCalls)
+	}
+}
+
+func TestHandleEnqueueIndex_Success(t *testing.T) {
+	mock := &mockStorage{
+		siteConfigs: map[string]config.SiteConfig{
+			"test-site": {
+				Slug:        "test-site",
+				Name:        "Test Site",
+				TargetModel: "event",
+				Fetcher:     "http",
+				Version:     "1.0",
+			},
+		},
+	}
+	srv := newTestServer(mock)
+
+	body := `{"site_slug":"test-site","url":"https://example.com/events"}`
+	req := httptest.NewRequest(http.MethodPost, "/admin/jobs/index", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	srv.router.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected status 200, got %d, body: %s", w.Code, w.Body.String())
+	}
+
+	var resp map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("failed to decode response: %v", err)
+	}
+	if resp["status"] != "enqueued" {
+		t.Fatalf("expected status enqueued, got %v", resp["status"])
+	}
+	if _, ok := resp["job_id"]; !ok {
+		t.Fatal("expected job_id in response")
+	}
+}
+
+func TestHandleEnqueueIndex_SiteNotFound(t *testing.T) {
+	mock := &mockStorage{}
+	srv := newTestServer(mock)
+
+	body := `{"site_slug":"nonexistent","url":"https://example.com/events"}`
+	req := httptest.NewRequest(http.MethodPost, "/admin/jobs/index", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	srv.router.ServeHTTP(w, req)
+
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("expected status 400, got %d, body: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestHandleEnqueueScrape_Success(t *testing.T) {
+	mock := &mockStorage{
+		siteConfigs: map[string]config.SiteConfig{
+			"test-site": {
+				Slug:        "test-site",
+				Name:        "Test Site",
+				TargetModel: "event",
+				Fetcher:     "http",
+				Version:     "1.0",
+			},
+		},
+	}
+	srv := newTestServer(mock)
+
+	body := `{"site_slug":"test-site","url":"https://example.com/event/123"}`
+	req := httptest.NewRequest(http.MethodPost, "/admin/jobs/scrape", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	srv.router.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected status 200, got %d, body: %s", w.Code, w.Body.String())
+	}
+
+	var resp map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("failed to decode response: %v", err)
+	}
+	if resp["status"] != "enqueued" {
+		t.Fatalf("expected status enqueued, got %v", resp["status"])
+	}
+	if _, ok := resp["job_id"]; !ok {
+		t.Fatal("expected job_id in response")
+	}
+}
+
+func TestHandleEnqueueScrape_SiteNotFound(t *testing.T) {
+	mock := &mockStorage{}
+	srv := newTestServer(mock)
+
+	body := `{"site_slug":"nonexistent","url":"https://example.com/event/123"}`
+	req := httptest.NewRequest(http.MethodPost, "/admin/jobs/scrape", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	srv.router.ServeHTTP(w, req)
+
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("expected status 400, got %d, body: %s", w.Code, w.Body.String())
 	}
 }
