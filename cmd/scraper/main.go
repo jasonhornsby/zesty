@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"zest/internal/api"
 	"zest/internal/orchestrator"
 	"zest/internal/schema"
 	"zest/internal/scraper"
@@ -134,6 +135,32 @@ func main() {
 					<-sigChan
 					slog.Info("Shutting down gracefully...")
 					return nil
+				},
+			},
+			{
+				Name:  "serve",
+				Usage: "(serve) Starts the API-Server",
+				Action: func(ctx context.Context, cmd *cli.Command) error {
+					cm, err := scraper.NewConfigManager("configs")
+					if err != nil {
+						return fmt.Errorf("failed to load config: %v", err)
+					}
+					validator := schema.NewDataValidator()
+					engine := scraper.NewGenericEngine(validator)
+					indexer := scraper.NewGenericIndexer(validator)
+					queue := orchestrator.NewMemoryQueue(100)
+					worker := orchestrator.NewWorker(cm, engine, indexer)
+					storage, err := storage.NewSQLiteStorage("main.db")
+					if err != nil {
+						return fmt.Errorf("failed to initialize storage: %v", err)
+					}
+					orch := orchestrator.NewOrchestrator(queue, worker, storage)
+					orch.Start(ctx, 10)
+
+					server := api.NewServer(orch, storage)
+					slog.Info("Starting API Server on port 8080")
+					slog.Info("Press Ctrl+C to stop...")
+					return server.Start(":8080")
 				},
 			},
 		},

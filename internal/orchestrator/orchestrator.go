@@ -30,6 +30,20 @@ func NewOrchestrator(q Queue, w *Worker, s storage.Storage) *Orchestrator {
 	}
 }
 
+type Status struct {
+	ActiveWorkers int32 `json:"active_workers"`
+	TotalDone     int32 `json:"total_done"`
+	QueueLen      int   `json:"queue_len"`
+}
+
+func (o *Orchestrator) Status() Status {
+	return Status{
+		ActiveWorkers: atomic.LoadInt32(&o.activeWorkers),
+		TotalDone:     atomic.LoadInt32(&o.totalDone),
+		QueueLen:      o.queue.Len(),
+	}
+}
+
 func (o *Orchestrator) Start(ctx context.Context, numWorkers int) error {
 	slog.Info("Starting orchestrator", "num_workers", numWorkers)
 

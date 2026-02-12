@@ -18,9 +18,17 @@ type Item struct {
 	Data any `json:"data"`
 }
 
+type GetItemsParams struct {
+	SchemaName string
+	SiteSlug   string
+	Limit      int
+	Offset     int
+}
+
 type Storage interface {
 	Save(context.Context, Item) error
 	GetItemByID(context.Context, string) (Item, error)
+	GetItems(context.Context, GetItemsParams) ([]Item, error)
 
 	Close() error
 }
