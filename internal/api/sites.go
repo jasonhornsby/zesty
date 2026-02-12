@@ -9,6 +9,12 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+// handleListSiteConfigs godoc
+// @Summary List site configs
+// @Tags admin
+// @Success 200 {object} sitesListResponse
+// @Failure 500 {object} errorResponse
+// @Router /admin/sites [get]
 func (s *Server) handleListSiteConfigs(c *gin.Context) {
 	configs, err := s.storage.ListSiteConfigs(c.Request.Context())
 	if err != nil {
@@ -19,6 +25,15 @@ func (s *Server) handleListSiteConfigs(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"sites": configs})
 }
 
+// handleGetSiteConfig godoc
+// @Summary Get site config by slug
+// @Tags admin
+// @Param slug path string true "Site slug"
+// @Success 200 {object} config.SiteConfig
+// @Failure 400 {object} errorResponse
+// @Failure 404 {object} errorResponse
+// @Failure 500 {object} errorResponse
+// @Router /admin/sites/{slug} [get]
 func (s *Server) handleGetSiteConfig(c *gin.Context) {
 	slug := c.Param("slug")
 	if slug == "" {
@@ -39,6 +54,15 @@ func (s *Server) handleGetSiteConfig(c *gin.Context) {
 	c.JSON(http.StatusOK, cfg)
 }
 
+// handleSaveSiteConfig godoc
+// @Summary Save site config
+// @Tags admin
+// @Param slug path string true "Site slug"
+// @Param body body config.SiteConfig true "Site config"
+// @Success 200 {object} saveSiteResponse
+// @Failure 400 {object} errorResponse
+// @Failure 500 {object} errorResponse
+// @Router /admin/sites/{slug} [put]
 func (s *Server) handleSaveSiteConfig(c *gin.Context) {
 	slug := c.Param("slug")
 	if slug == "" {

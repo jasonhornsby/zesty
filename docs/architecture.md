@@ -26,15 +26,35 @@ Key types used here:
 
 ---
 
+## API Server (`internal/api`)
+
+Gin-based HTTP server started by `zest serve`. The `Server` struct holds `router`, `orch`, and `storage`; routes are registered in `setupRoutes()`.
+
+**Routes:**
+
+- **`/v1/items`** — GET list items. Query params: `schema_name`, `site_slug`, `limit` (default 50), `offset` (default 0).
+- **`/v1/items/:id`** — GET single item by ID.
+- **`/admin/status`** — GET orchestrator status (`active_workers`, `total_done`, `queue_len`).
+- **`/admin/sites`** — GET list site configs.
+- **`/admin/sites/:slug`** — GET or PUT site config.
+- **`/admin/jobs/index`** — POST enqueue index job. Body: `{ "site_slug", "url" }`.
+- **`/admin/jobs/scrape`** — POST enqueue scrape job. Body: `{ "site_slug", "url" }`.
+
+The jobs API looks up `SiteConfig` via storage and passes `cfg.Version` to `Enqueue`. The API uses `Storage` for items (`GetItems`, `GetItemByID`) and site config CRUD (`GetSiteConfig`, `ListSiteConfigs`, `SaveSiteConfig`).
+
+See [docs/frontend-spec.md](docs/frontend-spec.md) for API usage from the frontend.
+
+---
+
 ## Core Orchestrator Types (`internal/orchestrator`)
 
 - **`Job`**  
   Lightweight unit of work: `Job{ID, SiteSlug, Type("index"|"scrape"), URL, Depth, Retries, MaxRetries, CreatedAt}`.  
-  `ID` is a deterministic hash of `SiteSlug:URL`, used with an in-memory `visited` `sync.Map` to deduplicate work before enqueueing.
+  `ID` is a deterministic hash of `SiteSlug:URL:SchemaVersion`, used with an in-memory `visited` `sync.Map` to deduplicate work before enqueueing. Including `SchemaVersion` ensures schema changes invalidate cached items.
 
 - **`Queue` interface**  
-  Abstracts job transport: `Push(ctx, *Job)`, `Pop(ctx) (*Job, error)`, `Close(ctx)`.  
-  The current implementation is `MemoryQueue`, backed by a buffered `chan Job`, used by the CLI orchestrator.
+  Abstracts job transport: `Push(ctx, *Job)`, `Pop(ctx) (*Job, error)`, `Close(ctx)`, `Len() int`.  
+  The current implementation is `MemoryQueue`, backed by a buffered `chan Job`, used by the CLI orchestrator. `Len()` is used by `Status()`.
 
 - **`ScrapeResult`**  
   Worker output: `ScrapeResult{JobID, SiteSlug, Type, Index *IndexData, Scrape *ScrapeData, Error string}`.  
@@ -72,7 +92,9 @@ The worker is intentionally stateless beyond its shared dependencies; it can be 
   - Runs `worker.ProcessJob(job)`.
   - Sends the resulting `ScrapeResult` on `resultQueue`.
 
-- **Enqueue**: `Enqueue(ctx, slug, jobType, url, depth)` constructs a `Job`, checks `visited` (dedupe), and calls `queue.Push`. This ensures the same `(slug, url)` pair is only processed once, regardless of how many times it is discovered.
+- **Enqueue**: `Enqueue(ctx, slug, schemaVersion, jobType, url, depth)` constructs a `Job`, checks `storage.GetItemByID` (skips if item exists and is not `Dirty`), checks `visited` (dedupe), and calls `queue.Push`. Returns `EnqueueResult{JobID, Enqueued}`; `Enqueued` is false when skipped. This ensures the same `(slug, url, schemaVersion)` pair is only processed once, regardless of how many times it is discovered.
+
+- **Status**: `Status()` returns `Status{ActiveWorkers, TotalDone, QueueLen}` for the `/admin/status` API.
 
 - **Result handling**: a listener goroutine consumes `resultQueue`:
   - **On error**: logs and drops the result (retry logic is stubbed for future use).

@@ -14,6 +14,14 @@ type enqueueRequest struct {
 	URL      string `json:"url" binding:"required"`
 }
 
+// handleEnqueueIndex godoc
+// @Summary Enqueue index job
+// @Tags admin
+// @Param body body enqueueRequest true "Job request"
+// @Success 200 {object} jobResponse
+// @Failure 400 {object} errorResponse
+// @Failure 500 {object} errorResponse
+// @Router /admin/jobs/index [post]
 func (s *Server) handleEnqueueIndex(c *gin.Context) {
 	var req enqueueRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -44,6 +52,14 @@ func (s *Server) handleEnqueueIndex(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"job_id": result.JobID, "status": status})
 }
 
+// handleEnqueueScrape godoc
+// @Summary Enqueue scrape job
+// @Tags admin
+// @Param body body enqueueRequest true "Job request"
+// @Success 200 {object} jobResponse
+// @Failure 400 {object} errorResponse
+// @Failure 500 {object} errorResponse
+// @Router /admin/jobs/scrape [post]
 func (s *Server) handleEnqueueScrape(c *gin.Context) {
 	var req enqueueRequest
 	if err := c.ShouldBindJSON(&req); err != nil {

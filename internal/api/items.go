@@ -9,6 +9,16 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+// handleGetItems godoc
+// @Summary List items
+// @Tags items
+// @Param schema_name query string false "Filter by schema"
+// @Param site_slug query string false "Filter by site slug"
+// @Param limit query int false "Page size" default(50)
+// @Param offset query int false "Pagination offset" default(0)
+// @Success 200 {object} itemsListResponse
+// @Failure 500 {object} errorResponse
+// @Router /v1/items [get]
 func (s *Server) handleGetItems(c *gin.Context) {
 	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "50"))
 	offset, _ := strconv.Atoi(c.DefaultQuery("offset", "0"))
@@ -34,6 +44,15 @@ func (s *Server) handleGetItems(c *gin.Context) {
 	})
 }
 
+// handleGetItemByID godoc
+// @Summary Get item by ID
+// @Tags items
+// @Param id path string true "Item ID"
+// @Success 200 {object} storage.Item
+// @Failure 400 {object} errorResponse
+// @Failure 404 {object} errorResponse
+// @Failure 500 {object} errorResponse
+// @Router /v1/items/{id} [get]
 func (s *Server) handleGetItemByID(c *gin.Context) {
 	id := c.Param("id")
 	if id == "" {

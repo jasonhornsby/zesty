@@ -1,0 +1,336 @@
+basePath: /
+definitions:
+  internal_api.enqueueRequest:
+    properties:
+      site_slug:
+        type: string
+      url:
+        type: string
+    required:
+    - site_slug
+    - url
+    type: object
+  internal_api.errorResponse:
+    properties:
+      error:
+        type: string
+    type: object
+  internal_api.itemsListResponse:
+    properties:
+      count:
+        type: integer
+      items:
+        items:
+          $ref: '#/definitions/zest_internal_storage.Item'
+        type: array
+      limit:
+        type: integer
+      offset:
+        type: integer
+    type: object
+  internal_api.jobResponse:
+    properties:
+      job_id:
+        type: string
+      status:
+        type: string
+    type: object
+  internal_api.saveSiteResponse:
+    properties:
+      slug:
+        type: string
+      status:
+        type: string
+    type: object
+  internal_api.sitesListResponse:
+    properties:
+      sites:
+        items:
+          $ref: '#/definitions/zest_internal_config.SiteConfig'
+        type: array
+    type: object
+  internal_api.statusResponse:
+    properties:
+      active_workers:
+        type: integer
+      queue_len:
+        type: integer
+      total_done:
+        type: integer
+    type: object
+  zest_internal_config.DetailConfig:
+    properties:
+      entry_selector:
+        type: string
+      fields:
+        items:
+          $ref: '#/definitions/zest_internal_config.FieldConfig'
+        type: array
+    type: object
+  zest_internal_config.FieldConfig:
+    properties:
+      attr:
+        type: string
+      default:
+        type: string
+      format:
+        type: string
+      name:
+        type: string
+      regex:
+        type: string
+      selector:
+        type: string
+    type: object
+  zest_internal_config.IndexingConfig:
+    properties:
+      container_selector:
+        type: string
+      entry_selector:
+        type: string
+      name_selector:
+        type: string
+      next_url_selector:
+        type: string
+      url_selector:
+        type: string
+    type: object
+  zest_internal_config.SiteConfig:
+    properties:
+      base_url:
+        type: string
+      detail:
+        $ref: '#/definitions/zest_internal_config.DetailConfig'
+      fetcher:
+        type: string
+      indexing:
+        $ref: '#/definitions/zest_internal_config.IndexingConfig'
+      name:
+        type: string
+      slug:
+        type: string
+      target_model:
+        type: string
+      version:
+        type: string
+    type: object
+  zest_internal_storage.Item:
+    properties:
+      data:
+        description: Data
+      dirty:
+        type: boolean
+      id:
+        description: Meta
+        type: string
+      schema_name:
+        type: string
+      schema_version:
+        type: string
+      scraped_at:
+        type: string
+      site_slug:
+        type: string
+      url:
+        type: string
+    type: object
+host: localhost:8080
+info:
+  contact: {}
+  description: Event scraper/indexer REST API
+  title: Zest API
+  version: "1.0"
+paths:
+  /admin/jobs/index:
+    post:
+      parameters:
+      - description: Job request
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/internal_api.enqueueRequest'
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/internal_api.jobResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/internal_api.errorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/internal_api.errorResponse'
+      summary: Enqueue index job
+      tags:
+      - admin
+  /admin/jobs/scrape:
+    post:
+      parameters:
+      - description: Job request
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/internal_api.enqueueRequest'
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/internal_api.jobResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/internal_api.errorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/internal_api.errorResponse'
+      summary: Enqueue scrape job
+      tags:
+      - admin
+  /admin/sites:
+    get:
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/internal_api.sitesListResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/internal_api.errorResponse'
+      summary: List site configs
+      tags:
+      - admin
+  /admin/sites/{slug}:
+    get:
+      parameters:
+      - description: Site slug
+        in: path
+        name: slug
+        required: true
+        type: string
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/zest_internal_config.SiteConfig'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/internal_api.errorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/internal_api.errorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/internal_api.errorResponse'
+      summary: Get site config by slug
+      tags:
+      - admin
+    put:
+      parameters:
+      - description: Site slug
+        in: path
+        name: slug
+        required: true
+        type: string
+      - description: Site config
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/zest_internal_config.SiteConfig'
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/internal_api.saveSiteResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/internal_api.errorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/internal_api.errorResponse'
+      summary: Save site config
+      tags:
+      - admin
+  /admin/status:
+    get:
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/internal_api.statusResponse'
+      summary: Get orchestrator status
+      tags:
+      - admin
+  /v1/items:
+    get:
+      parameters:
+      - description: Filter by schema
+        in: query
+        name: schema_name
+        type: string
+      - description: Filter by site slug
+        in: query
+        name: site_slug
+        type: string
+      - default: 50
+        description: Page size
+        in: query
+        name: limit
+        type: integer
+      - default: 0
+        description: Pagination offset
+        in: query
+        name: offset
+        type: integer
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/internal_api.itemsListResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/internal_api.errorResponse'
+      summary: List items
+      tags:
+      - items
+  /v1/items/{id}:
+    get:
+      parameters:
+      - description: Item ID
+        in: path
+        name: id
+        required: true
+        type: string
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/zest_internal_storage.Item'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/internal_api.errorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/internal_api.errorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/internal_api.errorResponse'
+      summary: Get item by ID
+      tags:
+      - items
+swagger: "2.0"
