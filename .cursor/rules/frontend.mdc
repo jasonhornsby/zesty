@@ -1,0 +1,36 @@
+---
+description: Frontend implementation spec - tech stack, design, and API usage
+globs: frontend/**/*
+alwaysApply: false
+---
+
+# Zest Frontend Rules
+
+**Full spec:** [docs/frontend-spec.md](../../docs/frontend-spec.md)
+
+## Key Constraints
+
+- **shadcn/ui:** Add components via CLI only—`npx shadcn@latest add <component>`. Never create shadcn-style components manually. Customize in source after import.
+- **Data fetching:** TanStack Query (React Query) for server state.
+- **Styling:** Tailwind CSS only.
+- **TypeScript:** Strict mode.
+
+## Stack
+
+- React 19 + TypeScript, Vite, shadcn/ui, React Router v7 (or TanStack Router).
+
+## API
+
+- `GET /v1/items` — paginated events (query: `schema_name`, `site_slug`, `limit`, `offset`)
+- `GET /admin/status` — orchestrator status
+
+## Structure
+
+```
+frontend/src/
+  components/ui/   # shadcn components
+  hooks/
+  pages/
+  services/
+  types/
+```
